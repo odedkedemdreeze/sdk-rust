@@ -1,8 +1,8 @@
 use crate::{
     NamespacedClient, WorkflowCancelOptions, WorkflowDescribeOptions, WorkflowExecuteUpdateOptions,
-    WorkflowFetchHistoryOptions, WorkflowGetResultOptions, WorkflowQueryOptions,
-    WorkflowSignalOptions, WorkflowStartUpdateOptions, WorkflowTerminateOptions,
-    WorkflowUpdateWaitStage,
+    WorkflowExecutionStatus, WorkflowFetchHistoryOptions, WorkflowGetResultOptions,
+    WorkflowQueryOptions, WorkflowSignalOptions, WorkflowStartUpdateOptions,
+    WorkflowTerminateOptions, WorkflowUpdateWaitStage,
     errors::{
         WorkflowGetResultError, WorkflowInteractionError, WorkflowQueryError, WorkflowUpdateError,
     },
@@ -164,10 +164,8 @@ impl WorkflowExecutionDescription {
     }
 
     /// The current status of the workflow execution.
-    pub fn status(
-        &self,
-    ) -> temporalio_common::protos::temporal::api::enums::v1::WorkflowExecutionStatus {
-        self.workflow_info().status()
+    pub fn status(&self) -> WorkflowExecutionStatus {
+        self.workflow_info().status.into()
     }
 
     /// When the workflow was created.
@@ -660,7 +658,9 @@ where
             .into_inner();
 
         if let Some(rejected) = response.query_rejected {
-            return Err(WorkflowQueryError::Rejected(rejected));
+            return Err(WorkflowQueryError::Rejected {
+                status: (rejected.status != 0).then(|| rejected.status.into()),
+            });
         }
 
         let result_payloads = response
@@ -1027,7 +1027,7 @@ mod tests {
     use std::collections::HashMap;
     use temporalio_common::protos::temporal::api::{
         common::v1::{Memo, SearchAttributes},
-        enums::v1::WorkflowExecutionStatus,
+        enums::v1::WorkflowExecutionStatus as ProtoWorkflowExecutionStatus,
         sdk::v1::UserMetadata,
         workflow::v1::WorkflowExecutionConfig,
     };
@@ -1063,7 +1063,7 @@ mod tests {
                             name: "wf-type".to_string(),
                         },
                     ),
-                    status: WorkflowExecutionStatus::Completed as i32,
+                    status: ProtoWorkflowExecutionStatus::Completed as i32,
                     task_queue: "task-queue".to_string(),
                     history_length: 42,
                     memo: Some(Memo {

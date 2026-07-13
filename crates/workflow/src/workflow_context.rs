@@ -1,10 +1,11 @@
 mod options;
 
+use options::Signal;
 pub use options::{
     ActivityCancellationType, ActivityCloseTimeouts, ActivityOptions,
     ChildWorkflowCancellationType, ChildWorkflowOptions, ContinueAsNewOptions,
     ContinueAsNewVersioningBehavior, LocalActivityOptions, NexusOperationCancellationType,
-    NexusOperationOptions, ParentClosePolicy, Signal, SignalData, TimerOptions, VersioningIntent,
+    NexusOperationInput, NexusOperationOptions, ParentClosePolicy, TimerOptions, VersioningIntent,
     WorkflowIdReusePolicy,
 };
 pub use temporalio_common_wasm::protos::coresdk::child_workflow::StartChildWorkflowExecutionFailedCause;
@@ -42,9 +43,9 @@ use temporalio_common_wasm::{
     ActivityDefinition, RetryPolicy, SignalDefinition, WorkflowDefinition,
     data_converters::{
         ActivityExecutionDecodeHint, ChildWorkflowExecutionDecodeHint,
-        ChildWorkflowStartDecodeHint, DataConverter, GenericPayloadConverter, PayloadConverter,
-        SerializationContext, SerializationContextData, TemporalDeserializable,
-        WorkflowSignalDecodeHint,
+        ChildWorkflowStartDecodeHint, DataConverter, GenericPayloadConverter,
+        PayloadConversionError, PayloadConverter, SerializationContext, SerializationContextData,
+        TemporalDeserializable, WorkflowSignalDecodeHint,
     },
     error::{
         ActivityExecutionError, ChildWorkflowExecutionError, ChildWorkflowStartError,
@@ -1103,7 +1104,8 @@ impl<W> SyncWorkflowContext<W> {
     pub fn start_nexus_operation(
         &self,
         opts: NexusOperationOptions,
-    ) -> impl CancellableFuture<NexusStartResult> {
+    ) -> Result<impl CancellableFuture<NexusStartResult>, PayloadConversionError> {
+        let input = opts.encode_input(self.payload_converter())?;
         let seq = self.base.inner.seq_nums.borrow_mut().next_nexus_op_seq();
         let (result_future, unblocker) = WFCommandFut::new();
         self.base
@@ -1127,8 +1129,8 @@ impl<W> SyncWorkflowContext<W> {
             .inner
             .runtime
             .host
-            .push_command(opts.into_command(seq));
-        cmd
+            .push_command(opts.into_command(seq, input));
+        Ok(cmd)
     }
 
     /// Create a read-only view of this context.
@@ -1375,7 +1377,7 @@ impl<W> WorkflowContext<W> {
     pub fn start_nexus_operation(
         &self,
         opts: NexusOperationOptions,
-    ) -> impl CancellableFuture<NexusStartResult> {
+    ) -> Result<impl CancellableFuture<NexusStartResult>, PayloadConversionError> {
         self.sync.start_nexus_operation(opts)
     }
 
@@ -2441,6 +2443,39 @@ mod tests {
         }
     }
 
+    #[derive(Debug)]
+    struct CustomNexusInput(u32);
+
+    impl TemporalSerializable for CustomNexusInput {
+        fn to_payload(
+            &self,
+            _ctx: &temporalio_common_wasm::data_converters::SerializationContext<'_>,
+        ) -> Result<Payload, temporalio_common_wasm::data_converters::PayloadConversionError>
+        {
+            Ok(Payload {
+                data: self.0.to_le_bytes().to_vec(),
+                ..Default::default()
+            })
+        }
+    }
+
+    #[derive(Debug)]
+    struct FailingNexusInput;
+
+    impl TemporalSerializable for FailingNexusInput {
+        fn to_payload(
+            &self,
+            _ctx: &temporalio_common_wasm::data_converters::SerializationContext<'_>,
+        ) -> Result<Payload, temporalio_common_wasm::data_converters::PayloadConversionError>
+        {
+            Err(
+                temporalio_common_wasm::data_converters::PayloadConversionError::EncodingError(
+                    std::io::Error::other("nexus input serialization failure").into(),
+                ),
+            )
+        }
+    }
+
     #[workflow]
     #[derive(Default)]
     struct TestWorkflow;
@@ -2815,6 +2850,76 @@ mod tests {
             "Encoding error: memo serialization failure"
         );
         assert!(ctx.memo().is_empty());
+        assert!(host.commands.borrow().is_empty());
+    }
+
+    #[test]
+    fn nexus_operation_converts_typed_input_before_emitting_command() {
+        let host = Rc::new(RecordingHost::default());
+        let init = InitializeWorkflow {
+            workflow_type: TestWorkflow.name().to_string(),
+            ..Default::default()
+        };
+        let base = BaseWorkflowContext::new(
+            "default".to_string(),
+            "orig-task-queue".to_string(),
+            "run-id".to_string(),
+            init,
+            DataConverter::default(),
+            host.clone(),
+        );
+        let ctx = WorkflowContext::from_base(base, Rc::new(RefCell::new(TestWorkflow)));
+
+        let future = ctx
+            .start_nexus_operation(NexusOperationOptions {
+                endpoint: "endpoint".to_string(),
+                service: "service".to_string(),
+                operation: "operation".to_string(),
+                input: Some(CustomNexusInput(42).into()),
+                ..Default::default()
+            })
+            .unwrap();
+        drop(future);
+
+        let commands = host.commands.borrow();
+        let [command] = commands.as_slice() else {
+            panic!("expected one Nexus command");
+        };
+        let Some(workflow_command::Variant::ScheduleNexusOperation(command)) = &command.variant
+        else {
+            panic!("expected a schedule-Nexus-operation command");
+        };
+        assert_eq!(command.input.as_ref().unwrap().data, 42u32.to_le_bytes());
+    }
+
+    #[test]
+    fn nexus_input_conversion_failure_does_not_emit_command() {
+        let host = Rc::new(RecordingHost::default());
+        let init = InitializeWorkflow {
+            workflow_type: TestWorkflow.name().to_string(),
+            ..Default::default()
+        };
+        let base = BaseWorkflowContext::new(
+            "default".to_string(),
+            "orig-task-queue".to_string(),
+            "run-id".to_string(),
+            init,
+            DataConverter::default(),
+            host.clone(),
+        );
+        let ctx = WorkflowContext::from_base(base, Rc::new(RefCell::new(TestWorkflow)));
+        let result = ctx.start_nexus_operation(NexusOperationOptions {
+            input: Some(FailingNexusInput.into()),
+            ..Default::default()
+        });
+
+        match result {
+            Err(err) => assert_eq!(
+                err.to_string(),
+                "Encoding error: nexus input serialization failure"
+            ),
+            Ok(_) => panic!("expected Nexus input conversion to fail"),
+        }
         assert!(host.commands.borrow().is_empty());
     }
 

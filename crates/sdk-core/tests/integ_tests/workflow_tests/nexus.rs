@@ -85,7 +85,7 @@ impl NexusBasicWf {
                 operation: "op".to_string(),
                 schedule_to_close_timeout: Some(Duration::from_secs(3)),
                 ..Default::default()
-            })
+            })?
             .await
         {
             Ok(started) => {
@@ -260,7 +260,7 @@ impl NexusAsyncWf {
             operation: "op".to_string(),
             schedule_to_close_timeout: ctx.state(|wf| wf.schedule_to_close_timeout),
             ..Default::default()
-        });
+        })?;
         if ctx.state(|wf| wf.outcome) == Outcome::CancelAfterRecordedBeforeStarted {
             ctx.timer(Duration::from_millis(1)).await;
             started.cancel();
@@ -542,7 +542,7 @@ impl NexusCancelBeforeStartWf {
             service: "svc".to_string(),
             operation: "op".to_string(),
             ..Default::default()
-        });
+        })?;
         started.cancel();
         let res = started.await.unwrap_err();
         assert_eq!(res.message, "Nexus Operation cancelled before scheduled");
@@ -612,7 +612,7 @@ impl NexusMustCompleteTaskWf {
             service: "svc".to_string(),
             operation: "op".to_string(),
             ..Default::default()
-        }));
+        })?);
         // Workflow completes right away, only having scheduled the operation. We need a timer
         // to make sure the nexus task actually gets scheduled.
         ctx.timer(Duration::from_millis(1)).await;
@@ -727,7 +727,7 @@ impl NexusCancellationCallerWf {
             cancellation_type: Some(ctx.state(|wf| wf.cancellation_type).into()),
             ..Default::default()
         };
-        let started = ctx.start_nexus_operation(options);
+        let started = ctx.start_nexus_operation(options)?;
         let started = started.await.unwrap();
         let result = started.result();
         started.cancel();

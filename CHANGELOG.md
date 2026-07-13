@@ -87,6 +87,9 @@ to docs, or any other relevant information.
   removals immediately.
 * Removed the raw-protobuf `Namespace::into_describe_namespace_request` and
   `WorkerTaskTypes::to_task_queue_types` helpers. These conversions are now internal plumbing.
+* `NexusOperationOptions::input` now accepts a typed `NexusOperationInput` that is converted when
+  the operation is scheduled. `start_nexus_operation` reports conversion failures before emitting
+  a command. The raw internal `Signal` and `SignalData` command types are no longer public.
 
 ### Fixed
 * OTLP metric export failures are now logged through Core telemetry when OpenTelemetry's periodic

@@ -1,11 +1,11 @@
-use std::{collections::HashMap, time::Duration};
+use std::{collections::HashMap, rc::Rc, time::Duration};
 
 use crate::{Memo, runtime::types::ContinueAsNewRequest};
 use temporalio_common_wasm::{
     Priority, RetryPolicy,
     data_converters::{
         GenericPayloadConverter, PayloadConversionError, PayloadConverter, SerializationContext,
-        SerializationContextData,
+        SerializationContextData, TemporalSerializable,
     },
     protos::{
         coresdk::{
@@ -583,18 +583,14 @@ impl ChildWorkflowOptions {
     }
 }
 
-/// Information needed to send a specific signal
 #[derive(Debug)]
-pub struct Signal {
-    /// The signal name
-    pub signal_name: String,
-    /// The data the signal carries
-    pub data: SignalData,
+pub(crate) struct Signal {
+    signal_name: String,
+    data: SignalData,
 }
 
 impl Signal {
-    /// Create a new signal
-    pub fn new(
+    pub(crate) fn new(
         name: impl Into<String>,
         input: impl IntoIterator<Item = impl Into<Payload>>,
     ) -> Self {
@@ -614,32 +610,18 @@ impl Signal {
     }
 }
 
-/// Data contained within a signal
 #[derive(Default, Debug)]
-pub struct SignalData {
-    /// The arguments the signal will receive
-    pub input: Vec<Payload>,
-    /// Metadata attached to the signal
-    pub headers: HashMap<String, Payload>,
+struct SignalData {
+    input: Vec<Payload>,
+    headers: HashMap<String, Payload>,
 }
 
 impl SignalData {
-    /// Create data for a signal
-    pub fn new(input: impl IntoIterator<Item = impl Into<Payload>>) -> Self {
+    fn new(input: impl IntoIterator<Item = impl Into<Payload>>) -> Self {
         Self {
             input: input.into_iter().map(Into::into).collect(),
             headers: HashMap::new(),
         }
-    }
-
-    /// Set a header k/v pair attached to the signal
-    pub fn with_header(
-        &mut self,
-        key: impl Into<String>,
-        payload: impl Into<Payload>,
-    ) -> &mut Self {
-        self.headers.insert(key.into(), payload.into());
-        self
     }
 }
 
@@ -678,7 +660,66 @@ impl TimerOptions {
     }
 }
 
-/// Options for Nexus Operations
+trait SerializableNexusOperationInput {
+    fn to_payload(
+        &self,
+        payload_converter: &PayloadConverter,
+    ) -> Result<Payload, PayloadConversionError>;
+}
+
+impl<T> SerializableNexusOperationInput for T
+where
+    T: TemporalSerializable + 'static,
+{
+    fn to_payload(
+        &self,
+        payload_converter: &PayloadConverter,
+    ) -> Result<Payload, PayloadConversionError> {
+        payload_converter.to_payload(
+            &SerializationContext {
+                data: &SerializationContextData::Workflow,
+                converter: payload_converter,
+            },
+            self,
+        )
+    }
+}
+
+/// A Nexus operation input that is converted when the operation is scheduled.
+#[derive(Clone, derive_more::Debug)]
+#[debug("NexusOperationInput(...)")]
+#[non_exhaustive]
+pub struct NexusOperationInput {
+    #[debug(skip)]
+    value: Rc<dyn SerializableNexusOperationInput>,
+}
+
+impl NexusOperationInput {
+    /// Store a typed operation input for deferred conversion.
+    pub fn new<T: TemporalSerializable + 'static>(value: T) -> Self {
+        Self {
+            value: Rc::new(value),
+        }
+    }
+
+    fn encode(
+        &self,
+        payload_converter: &PayloadConverter,
+    ) -> Result<Payload, PayloadConversionError> {
+        self.value.to_payload(payload_converter)
+    }
+}
+
+impl<T> From<T> for NexusOperationInput
+where
+    T: TemporalSerializable + 'static,
+{
+    fn from(value: T) -> Self {
+        Self::new(value)
+    }
+}
+
+/// Options for Nexus Operations.
 #[derive(Default, Debug, Clone)]
 pub struct NexusOperationOptions {
     /// Endpoint name, must exist in the endpoint registry or this command will fail.
@@ -691,7 +732,7 @@ pub struct NexusOperationOptions {
     /// appropriate content headers internally when sending the StartOperation request. On the
     /// handler side, if it is also backed by Temporal, the content is transformed back to the
     /// original Payload sent in this command.
-    pub input: Option<Payload>,
+    pub input: Option<NexusOperationInput>,
     /// Schedule-to-close timeout for this operation.
     /// Indicates how long the caller is willing to wait for operation completion.
     /// Calls are retried internally by the server.
@@ -721,13 +762,23 @@ pub struct NexusOperationOptions {
 }
 
 impl NexusOperationOptions {
-    pub(crate) fn into_command(self, seq: u32) -> WorkflowCommand {
+    pub(crate) fn encode_input(
+        &self,
+        payload_converter: &PayloadConverter,
+    ) -> Result<Option<Payload>, PayloadConversionError> {
+        self.input
+            .as_ref()
+            .map(|input| input.encode(payload_converter))
+            .transpose()
+    }
+
+    pub(crate) fn into_command(self, seq: u32, input: Option<Payload>) -> WorkflowCommand {
         workflow_command::Variant::ScheduleNexusOperation(ScheduleNexusOperation {
             seq,
             endpoint: self.endpoint,
             service: self.service,
             operation: self.operation,
-            input: self.input,
+            input,
             schedule_to_close_timeout: self
                 .schedule_to_close_timeout
                 .and_then(|duration| duration.try_into().ok()),

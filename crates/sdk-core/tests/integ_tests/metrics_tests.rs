@@ -24,7 +24,7 @@ use temporalio_common::{
     data_converters::RawValue,
     protos::{
         coresdk::{
-            ActivityTaskCompletion,
+            ActivityTaskCompletion, FromJsonPayloadExt,
             activity_result::ActivityExecutionResult,
             nexus::{NexusTaskCompletion, nexus_task, nexus_task_completion},
             workflow_activation::{WorkflowActivationJob, workflow_activation_job},
@@ -1011,6 +1011,7 @@ async fn nexus_metrics() {
             join!(
                 async {
                     ctx.start_nexus_operation(partial_op.clone())
+                        .unwrap()
                         .await
                         .unwrap()
                         .result()
@@ -1022,6 +1023,7 @@ async fn nexus_metrics() {
                             input: Some("fail".into()),
                             ..partial_op.clone()
                         })
+                        .unwrap()
                         .await;
                 },
                 async {
@@ -1030,6 +1032,7 @@ async fn nexus_metrics() {
                             input: Some("handler-fail".into()),
                             ..partial_op.clone()
                         })
+                        .unwrap()
                         .await;
                 },
                 async {
@@ -1039,6 +1042,7 @@ async fn nexus_metrics() {
                             schedule_to_close_timeout: Some(Duration::from_secs(2)),
                             ..partial_op.clone()
                         })
+                        .unwrap()
                         .await;
                 }
             );
@@ -1084,7 +1088,9 @@ async fn nexus_metrics() {
                                 )),
                             })
                         }
-                        Some(p) if p == "fail".into() => {
+                        Some(p)
+                            if String::from_json_payload(&p).ok().as_deref() == Some("fail") =>
+                        {
                             nexus_task_completion::Status::Completed(nexus::v1::Response {
                                 variant: Some(nexus::v1::response::Variant::StartOperation(
                                     StartOperationResponse {
@@ -1104,7 +1110,9 @@ async fn nexus_metrics() {
                                 )),
                             })
                         }
-                        Some(p) if p == "handler-fail".into() =>
+                        Some(p)
+                            if String::from_json_payload(&p).ok().as_deref()
+                                == Some("handler-fail") =>
                         {
                             #[allow(deprecated)]
                             nexus_task_completion::Status::Error(HandlerError {
@@ -1116,7 +1124,9 @@ async fn nexus_metrics() {
                                 retry_behavior: NexusHandlerErrorRetryBehavior::NonRetryable.into(),
                             })
                         }
-                        Some(p) if p == "timeout".into() => {
+                        Some(p)
+                            if String::from_json_payload(&p).ok().as_deref() == Some("timeout") =>
+                        {
                             // Don't do anything, will wait for timeout task
                             continue;
                         }

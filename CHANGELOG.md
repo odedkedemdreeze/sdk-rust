@@ -85,6 +85,8 @@ to docs, or any other relevant information.
 * Workflow memo reads, upserts, and continue-as-new options now use the typed `Memo` collection.
   Values are converted when commands are created, and workflow-local reads reflect memo upserts and
   removals immediately.
+* Removed the raw-protobuf `Namespace::into_describe_namespace_request` and
+  `WorkerTaskTypes::to_task_queue_types` helpers. These conversions are now internal plumbing.
 
 ### Fixed
 * OTLP metric export failures are now logged through Core telemetry when OpenTelemetry's periodic

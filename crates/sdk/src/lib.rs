@@ -91,7 +91,7 @@ pub use temporalio_client::Namespace;
 pub use temporalio_workflow::{
     ActivityCancellationType, ActivityCloseTimeouts, ActivityOptions, BaseWorkflowContext,
     CancellableFuture, ChildWorkflowCancellationType, ChildWorkflowOptions, ContinueAsNewOptions,
-    ContinueAsNewVersioningBehavior, ExternalWorkflowHandle, LocalActivityOptions,
+    ContinueAsNewVersioningBehavior, ExternalWorkflowHandle, LocalActivityOptions, Memo,
     NexusOperationCancellationType, NexusOperationOptions, ParentClosePolicy, ParentWorkflowInfo,
     RetryPolicy, RootWorkflowInfo, Signal, SignalData, StartChildWorkflowExecutionFailedCause,
     StartedChildWorkflow, SyncWorkflowContext, TimerOptions, TimerResult, VersioningIntent,
@@ -126,7 +126,7 @@ use temporalio_client::{Client, ClientOptions, NamespacedClient};
 use temporalio_common::{
     ActivityDefinition, WorkflowDefinition,
     data_converters::{DataConverter, SerializationContext, SerializationContextData},
-    payload_visitor::{decode_payloads, encode_payloads},
+    payload_visitor::{decode_payloads, encode_payloads, encode_workflow_completion_payloads},
     protos::{
         TaskToken,
         coresdk::{
@@ -709,7 +709,7 @@ impl Worker {
             UnboundedReceiverStream::new(completions_rx)
                 .map(Ok)
                 .try_for_each_concurrent(None, |mut completion| async {
-                    encode_payloads(
+                    encode_workflow_completion_payloads(
                         &mut completion,
                         common.data_converter.codec(),
                         &SerializationContextData::Workflow,

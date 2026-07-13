@@ -6,7 +6,13 @@
 
 use crate::{
     data_converters::{PayloadCodec, SerializationContextData},
-    protos::temporal::api::common::v1::{Payload, Payloads},
+    protos::{
+        coresdk::{
+            workflow_commands::workflow_command,
+            workflow_completion::{WorkflowActivationCompletion, workflow_activation_completion},
+        },
+        temporal::api::common::v1::{Payload, Payloads},
+    },
 };
 use futures::future::BoxFuture;
 
@@ -146,6 +152,70 @@ pub async fn encode_payloads<M: PayloadVisitable + Send>(
     msg.visit_payloads_mut(&mut visitor).await;
 }
 
+/// Encode all payloads in a workflow completion while preserving memo deletion markers.
+pub async fn encode_workflow_completion_payloads(
+    completion: &mut WorkflowActivationCompletion,
+    codec: &(dyn PayloadCodec + Send + Sync),
+    context: &SerializationContextData,
+) {
+    let mut memo_tombstones = Vec::new();
+    if let Some(workflow_activation_completion::Status::Successful(success)) =
+        completion.status.as_mut()
+    {
+        for (command_index, command) in success.commands.iter_mut().enumerate() {
+            let Some(workflow_command::Variant::ModifyWorkflowProperties(properties)) =
+                command.variant.as_mut()
+            else {
+                continue;
+            };
+            let Some(memo) = properties.upserted_memo.as_mut() else {
+                continue;
+            };
+            let keys: Vec<_> = memo
+                .fields
+                .iter()
+                .filter(|&(_, payload)| payload == &Payload::default())
+                .map(|(key, _)| key.clone())
+                .collect();
+            for key in &keys {
+                memo.fields.remove(key);
+            }
+            if !keys.is_empty() {
+                memo_tombstones.push((command_index, keys));
+            }
+        }
+    }
+
+    encode_payloads(completion, codec, context).await;
+
+    if memo_tombstones.is_empty() {
+        return;
+    }
+    let Some(workflow_activation_completion::Status::Successful(success)) =
+        completion.status.as_mut()
+    else {
+        unreachable!("payload encoding does not change workflow completion status");
+    };
+    for (command_index, keys) in memo_tombstones {
+        let Some(workflow_command::Variant::ModifyWorkflowProperties(properties)) = success
+            .commands
+            .get_mut(command_index)
+            .and_then(|command| command.variant.as_mut())
+        else {
+            unreachable!("payload encoding does not change workflow commands");
+        };
+        let memo = properties
+            .upserted_memo
+            .as_mut()
+            .expect("memo existed before payload encoding");
+        for key in keys {
+            // The server recognizes an empty payload as a deletion marker, so it must bypass the
+            // codec even though ordinary values in the same memo are encoded.
+            memo.fields.insert(key, Payload::default());
+        }
+    }
+}
+
 /// Decode all payloads in a message using the given codec.
 pub async fn decode_payloads<M: PayloadVisitable + Send>(
     msg: &mut M,
@@ -209,8 +279,8 @@ mod tests {
                     workflow_activation_job::Variant,
                 },
                 workflow_commands::{
-                    ContinueAsNewWorkflowExecution, ScheduleActivity, StartChildWorkflowExecution,
-                    UpsertWorkflowSearchAttributes, WorkflowCommand,
+                    ContinueAsNewWorkflowExecution, ModifyWorkflowProperties, ScheduleActivity,
+                    StartChildWorkflowExecution, UpsertWorkflowSearchAttributes, WorkflowCommand,
                     workflow_command::Variant as CmdVariant,
                 },
                 workflow_completion::{
@@ -302,6 +372,54 @@ mod tests {
 
     fn is_decoded(p: &Payload) -> bool {
         p.metadata.contains_key("decoded")
+    }
+
+    #[tokio::test]
+    async fn memo_removal_tombstones_are_not_encoded() {
+        let mut completion = WorkflowActivationCompletion {
+            run_id: "test-run".to_string(),
+            status: Some(Status::Successful(
+                crate::protos::coresdk::workflow_completion::Success {
+                    commands: vec![WorkflowCommand {
+                        variant: Some(CmdVariant::ModifyWorkflowProperties(
+                            ModifyWorkflowProperties {
+                                upserted_memo: Some(Memo {
+                                    fields: HashMap::from([
+                                        ("keep".to_string(), make_payload("memo-value")),
+                                        ("remove".to_string(), Payload::default()),
+                                    ]),
+                                }),
+                            },
+                        )),
+                        user_metadata: None,
+                    }],
+                    ..Default::default()
+                },
+            )),
+        };
+
+        encode_workflow_completion_payloads(
+            &mut completion,
+            &MarkingCodec,
+            &SerializationContextData::Workflow,
+        )
+        .await;
+
+        let Some(Status::Successful(success)) = completion.status else {
+            panic!("expected successful completion");
+        };
+        let Some(CmdVariant::ModifyWorkflowProperties(command)) =
+            success.commands.into_iter().next().unwrap().variant
+        else {
+            panic!("expected modify-workflow-properties command");
+        };
+        let fields = command.upserted_memo.unwrap().fields;
+        assert!(is_encoded(&fields["keep"]));
+        assert_eq!(
+            fields["remove"],
+            Payload::default(),
+            "memo deletion tombstones must bypass payload codec encoding"
+        );
     }
 
     #[tokio::test]

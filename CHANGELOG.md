@@ -82,6 +82,9 @@ to docs, or any other relevant information.
   lazy, typed `ActivityHeartbeatDetails` wrapper.
 * Workflow and schedule list/description memo accessors now return the lazy, typed `Memo` wrapper
   instead of raw protobuf memos.
+* Workflow memo reads, upserts, and continue-as-new options now use the typed `Memo` collection.
+  Values are converted when commands are created, and workflow-local reads reflect memo upserts and
+  removals immediately.
 
 ### Fixed
 * OTLP metric export failures are now logged through Core telemetry when OpenTelemetry's periodic

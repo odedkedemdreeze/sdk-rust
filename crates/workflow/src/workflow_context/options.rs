@@ -8,27 +8,279 @@ use temporalio_common_wasm::{
     },
     protos::{
         coresdk::{
-            child_workflow::{ChildWorkflowCancellationType, ParentClosePolicy},
-            common::VersioningIntent,
-            nexus::NexusOperationCancellationType,
+            child_workflow::{
+                ChildWorkflowCancellationType as ProtoChildWorkflowCancellationType,
+                ParentClosePolicy as ProtoParentClosePolicy,
+            },
+            common::VersioningIntent as ProtoVersioningIntent,
+            nexus::NexusOperationCancellationType as ProtoNexusOperationCancellationType,
             workflow_activation::SignalWorkflow,
             workflow_commands::{
-                ActivityCancellationType, ContinueAsNewWorkflowExecution, ScheduleActivity,
-                ScheduleLocalActivity, ScheduleNexusOperation, StartChildWorkflowExecution,
-                StartTimer, WorkflowCommand, workflow_command,
+                ActivityCancellationType as ProtoActivityCancellationType,
+                ContinueAsNewWorkflowExecution, ScheduleActivity, ScheduleLocalActivity,
+                ScheduleNexusOperation, StartChildWorkflowExecution, StartTimer, WorkflowCommand,
+                workflow_command,
             },
         },
         temporal::api::{
             common::v1::{Payload, RetryPolicy},
             enums::v1::{
                 ContinueAsNewVersioningBehavior as ProtoContinueAsNewVersioningBehavior,
-                WorkflowIdReusePolicy,
+                WorkflowIdReusePolicy as ProtoWorkflowIdReusePolicy,
             },
             sdk::v1::UserMetadata,
         },
     },
     search_attributes::SearchAttributes,
 };
+
+/// Controls when activity cancellation is reported back to a workflow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
+pub enum ActivityCancellationType {
+    /// Request cancellation and report it immediately.
+    #[default]
+    TryCancel,
+    /// Wait until cancellation has completed.
+    WaitCancellationCompleted,
+    /// Do not request cancellation.
+    Abandon,
+}
+
+impl From<ActivityCancellationType> for i32 {
+    fn from(value: ActivityCancellationType) -> Self {
+        (match value {
+            ActivityCancellationType::TryCancel => ProtoActivityCancellationType::TryCancel,
+            ActivityCancellationType::WaitCancellationCompleted => {
+                ProtoActivityCancellationType::WaitCancellationCompleted
+            }
+            ActivityCancellationType::Abandon => ProtoActivityCancellationType::Abandon,
+        }) as i32
+    }
+}
+
+impl From<ProtoActivityCancellationType> for ActivityCancellationType {
+    fn from(value: ProtoActivityCancellationType) -> Self {
+        match value {
+            ProtoActivityCancellationType::TryCancel => Self::TryCancel,
+            ProtoActivityCancellationType::WaitCancellationCompleted => {
+                Self::WaitCancellationCompleted
+            }
+            ProtoActivityCancellationType::Abandon => Self::Abandon,
+        }
+    }
+}
+
+/// Controls when child-workflow cancellation is reported to its parent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
+pub enum ChildWorkflowCancellationType {
+    /// Do not request cancellation.
+    Abandon,
+    /// Request cancellation and report it immediately.
+    TryCancel,
+    /// Wait until cancellation has completed.
+    #[default]
+    WaitCancellationCompleted,
+    /// Wait until the cancellation request is acknowledged.
+    WaitCancellationRequested,
+}
+
+impl From<ChildWorkflowCancellationType> for i32 {
+    fn from(value: ChildWorkflowCancellationType) -> Self {
+        (match value {
+            ChildWorkflowCancellationType::Abandon => ProtoChildWorkflowCancellationType::Abandon,
+            ChildWorkflowCancellationType::TryCancel => {
+                ProtoChildWorkflowCancellationType::TryCancel
+            }
+            ChildWorkflowCancellationType::WaitCancellationCompleted => {
+                ProtoChildWorkflowCancellationType::WaitCancellationCompleted
+            }
+            ChildWorkflowCancellationType::WaitCancellationRequested => {
+                ProtoChildWorkflowCancellationType::WaitCancellationRequested
+            }
+        }) as i32
+    }
+}
+
+impl From<ProtoChildWorkflowCancellationType> for ChildWorkflowCancellationType {
+    fn from(value: ProtoChildWorkflowCancellationType) -> Self {
+        match value {
+            ProtoChildWorkflowCancellationType::Abandon => Self::Abandon,
+            ProtoChildWorkflowCancellationType::TryCancel => Self::TryCancel,
+            ProtoChildWorkflowCancellationType::WaitCancellationCompleted => {
+                Self::WaitCancellationCompleted
+            }
+            ProtoChildWorkflowCancellationType::WaitCancellationRequested => {
+                Self::WaitCancellationRequested
+            }
+        }
+    }
+}
+
+/// Controls what happens to a child workflow when its parent closes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
+pub enum ParentClosePolicy {
+    /// Let the server choose its default.
+    #[default]
+    Unspecified,
+    /// Terminate the child workflow.
+    Terminate,
+    /// Leave the child workflow running.
+    Abandon,
+    /// Request cancellation of the child workflow.
+    RequestCancel,
+}
+
+impl From<ParentClosePolicy> for i32 {
+    fn from(value: ParentClosePolicy) -> Self {
+        (match value {
+            ParentClosePolicy::Unspecified => ProtoParentClosePolicy::Unspecified,
+            ParentClosePolicy::Terminate => ProtoParentClosePolicy::Terminate,
+            ParentClosePolicy::Abandon => ProtoParentClosePolicy::Abandon,
+            ParentClosePolicy::RequestCancel => ProtoParentClosePolicy::RequestCancel,
+        }) as i32
+    }
+}
+
+impl From<ProtoParentClosePolicy> for ParentClosePolicy {
+    fn from(value: ProtoParentClosePolicy) -> Self {
+        match value {
+            ProtoParentClosePolicy::Unspecified => Self::Unspecified,
+            ProtoParentClosePolicy::Terminate => Self::Terminate,
+            ProtoParentClosePolicy::Abandon => Self::Abandon,
+            ProtoParentClosePolicy::RequestCancel => Self::RequestCancel,
+        }
+    }
+}
+
+/// Controls whether a closed workflow ID may be reused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
+pub enum WorkflowIdReusePolicy {
+    /// Use the SDK default of allowing duplicate IDs.
+    #[default]
+    Unspecified,
+    /// Allow the workflow ID to be reused.
+    AllowDuplicate,
+    /// Allow reuse only when the previous execution failed.
+    AllowDuplicateFailedOnly,
+    /// Reject reuse of the workflow ID.
+    RejectDuplicate,
+    /// Terminate a running execution before reusing the ID.
+    TerminateIfRunning,
+}
+
+impl From<WorkflowIdReusePolicy> for i32 {
+    #[allow(deprecated)]
+    fn from(value: WorkflowIdReusePolicy) -> Self {
+        (match value {
+            WorkflowIdReusePolicy::Unspecified => ProtoWorkflowIdReusePolicy::Unspecified,
+            WorkflowIdReusePolicy::AllowDuplicate => ProtoWorkflowIdReusePolicy::AllowDuplicate,
+            WorkflowIdReusePolicy::AllowDuplicateFailedOnly => {
+                ProtoWorkflowIdReusePolicy::AllowDuplicateFailedOnly
+            }
+            WorkflowIdReusePolicy::RejectDuplicate => ProtoWorkflowIdReusePolicy::RejectDuplicate,
+            WorkflowIdReusePolicy::TerminateIfRunning => {
+                ProtoWorkflowIdReusePolicy::TerminateIfRunning
+            }
+        }) as i32
+    }
+}
+
+impl From<ProtoWorkflowIdReusePolicy> for WorkflowIdReusePolicy {
+    #[allow(deprecated)]
+    fn from(value: ProtoWorkflowIdReusePolicy) -> Self {
+        match value {
+            ProtoWorkflowIdReusePolicy::Unspecified => Self::Unspecified,
+            ProtoWorkflowIdReusePolicy::AllowDuplicate => Self::AllowDuplicate,
+            ProtoWorkflowIdReusePolicy::AllowDuplicateFailedOnly => Self::AllowDuplicateFailedOnly,
+            ProtoWorkflowIdReusePolicy::RejectDuplicate => Self::RejectDuplicate,
+            ProtoWorkflowIdReusePolicy::TerminateIfRunning => Self::TerminateIfRunning,
+        }
+    }
+}
+
+/// Selects the worker versioning behavior intended for a command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
+pub enum VersioningIntent {
+    /// Let Core choose the appropriate behavior.
+    #[default]
+    Unspecified,
+    /// Prefer a worker compatible with the current worker.
+    Compatible,
+    /// Use the target task queue's default worker version.
+    Default,
+}
+
+impl From<VersioningIntent> for i32 {
+    fn from(value: VersioningIntent) -> Self {
+        (match value {
+            VersioningIntent::Unspecified => ProtoVersioningIntent::Unspecified,
+            VersioningIntent::Compatible => ProtoVersioningIntent::Compatible,
+            VersioningIntent::Default => ProtoVersioningIntent::Default,
+        }) as i32
+    }
+}
+
+impl From<ProtoVersioningIntent> for VersioningIntent {
+    fn from(value: ProtoVersioningIntent) -> Self {
+        match value {
+            ProtoVersioningIntent::Unspecified => Self::Unspecified,
+            ProtoVersioningIntent::Compatible => Self::Compatible,
+            ProtoVersioningIntent::Default => Self::Default,
+        }
+    }
+}
+
+/// Controls when Nexus operation cancellation is reported to a workflow.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
+pub enum NexusOperationCancellationType {
+    /// Wait until cancellation has completed.
+    #[default]
+    WaitCancellationCompleted,
+    /// Do not request cancellation.
+    Abandon,
+    /// Request cancellation and report it immediately.
+    TryCancel,
+    /// Wait until the cancellation request is acknowledged.
+    WaitCancellationRequested,
+}
+
+impl From<NexusOperationCancellationType> for i32 {
+    fn from(value: NexusOperationCancellationType) -> Self {
+        (match value {
+            NexusOperationCancellationType::WaitCancellationCompleted => {
+                ProtoNexusOperationCancellationType::WaitCancellationCompleted
+            }
+            NexusOperationCancellationType::Abandon => ProtoNexusOperationCancellationType::Abandon,
+            NexusOperationCancellationType::TryCancel => {
+                ProtoNexusOperationCancellationType::TryCancel
+            }
+            NexusOperationCancellationType::WaitCancellationRequested => {
+                ProtoNexusOperationCancellationType::WaitCancellationRequested
+            }
+        }) as i32
+    }
+}
+
+impl From<ProtoNexusOperationCancellationType> for NexusOperationCancellationType {
+    fn from(value: ProtoNexusOperationCancellationType) -> Self {
+        match value {
+            ProtoNexusOperationCancellationType::WaitCancellationCompleted => {
+                Self::WaitCancellationCompleted
+            }
+            ProtoNexusOperationCancellationType::Abandon => Self::Abandon,
+            ProtoNexusOperationCancellationType::TryCancel => Self::TryCancel,
+            ProtoNexusOperationCancellationType::WaitCancellationRequested => {
+                Self::WaitCancellationRequested
+            }
+        }
+    }
+}
 /// Options for scheduling an activity
 #[derive(Debug, bon::Builder, Clone)]
 #[non_exhaustive]
@@ -60,7 +312,7 @@ pub struct ActivityOptions {
     /// heartbeat or activity start.
     pub heartbeat_timeout: Option<Duration>,
     /// Determines what the SDK does when the Activity is cancelled.
-    #[builder(default)]
+    #[builder(default, into)]
     pub cancellation_type: ActivityCancellationType,
     /// Activity retry policy
     pub retry_policy: Option<RetryPolicy>,
@@ -646,6 +898,64 @@ fn string_user_metadata(summary: Option<String>, details: Option<String>) -> Opt
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn activity_cancellation_default_preserves_sdk_behavior() {
+        assert_eq!(
+            ActivityCancellationType::default(),
+            ActivityCancellationType::TryCancel
+        );
+    }
+
+    #[test]
+    fn child_workflow_cancellation_defaults_to_wait_for_completion() {
+        assert_eq!(
+            ChildWorkflowOptions::default().cancel_type,
+            ChildWorkflowCancellationType::WaitCancellationCompleted
+        );
+    }
+
+    #[test]
+    fn other_policy_defaults_preserve_sdk_behavior() {
+        assert_eq!(ParentClosePolicy::default(), ParentClosePolicy::Unspecified);
+        assert_eq!(
+            WorkflowIdReusePolicy::default(),
+            WorkflowIdReusePolicy::Unspecified
+        );
+        assert_eq!(VersioningIntent::default(), VersioningIntent::Unspecified);
+        assert_eq!(
+            NexusOperationCancellationType::default(),
+            NexusOperationCancellationType::WaitCancellationCompleted
+        );
+    }
+
+    #[test]
+    fn policy_types_map_to_proto_values() {
+        assert_eq!(
+            i32::from(ActivityCancellationType::TryCancel),
+            ProtoActivityCancellationType::TryCancel as i32
+        );
+        assert_eq!(
+            i32::from(ChildWorkflowCancellationType::WaitCancellationRequested),
+            ProtoChildWorkflowCancellationType::WaitCancellationRequested as i32
+        );
+        assert_eq!(
+            i32::from(ParentClosePolicy::RequestCancel),
+            ProtoParentClosePolicy::RequestCancel as i32
+        );
+        assert_eq!(
+            i32::from(WorkflowIdReusePolicy::RejectDuplicate),
+            ProtoWorkflowIdReusePolicy::RejectDuplicate as i32
+        );
+        assert_eq!(
+            i32::from(VersioningIntent::Compatible),
+            ProtoVersioningIntent::Compatible as i32
+        );
+        assert_eq!(
+            i32::from(NexusOperationCancellationType::Abandon),
+            ProtoNexusOperationCancellationType::Abandon as i32
+        );
+    }
 
     #[test]
     fn continue_as_new_options_maps_backoff_start_interval_to_request() {

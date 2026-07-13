@@ -724,7 +724,7 @@ impl NexusCancellationCallerWf {
             service: "svc".to_string(),
             operation: "op".to_string(),
             schedule_to_close_timeout: ctx.state(|wf| wf.schedule_to_close_timeout),
-            cancellation_type: Some(ctx.state(|wf| wf.cancellation_type)),
+            cancellation_type: Some(ctx.state(|wf| wf.cancellation_type).into()),
             ..Default::default()
         };
         let started = ctx.start_nexus_operation(options);

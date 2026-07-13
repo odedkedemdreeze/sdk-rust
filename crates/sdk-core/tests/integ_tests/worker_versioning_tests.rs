@@ -19,7 +19,10 @@ use temporalio_common::{
             },
         },
     },
-    worker::{WorkerDeploymentOptions, WorkerDeploymentVersion, WorkerTaskTypes},
+    worker::{
+        VersioningBehavior as SdkVersioningBehavior, WorkerDeploymentOptions,
+        WorkerDeploymentVersion, WorkerTaskTypes,
+    },
 };
 use temporalio_macros::{workflow, workflow_methods};
 use temporalio_sdk::{
@@ -43,7 +46,7 @@ async fn sets_deployment_info_on_task_responses(#[values(true, false)] use_defau
     starter.sdk_config.deployment_options = WorkerDeploymentOptions {
         version: version.clone(),
         use_worker_versioning: true,
-        default_versioning_behavior: VersioningBehavior::AutoUpgrade.into(),
+        default_versioning_behavior: Some(SdkVersioningBehavior::AutoUpgrade),
     };
     starter.sdk_config.task_types = WorkerTaskTypes::workflow_only();
     let core = starter.get_worker().await;
@@ -177,7 +180,7 @@ async fn activity_has_deployment_stamp() {
             build_id: "1.0".to_string(),
         },
         use_worker_versioning: true,
-        default_versioning_behavior: VersioningBehavior::AutoUpgrade.into(),
+        default_versioning_behavior: Some(SdkVersioningBehavior::AutoUpgrade),
     };
     starter.sdk_config.register_activities(StdActivities);
     let mut worker = starter.worker().await;
@@ -577,7 +580,7 @@ fn versioned_worker_options(version: WorkerDeploymentVersion) -> WorkerDeploymen
     WorkerDeploymentOptions {
         version,
         use_worker_versioning: true,
-        default_versioning_behavior: VersioningBehavior::Pinned.into(),
+        default_versioning_behavior: Some(SdkVersioningBehavior::Pinned),
     }
 }
 

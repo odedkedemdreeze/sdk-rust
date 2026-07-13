@@ -134,8 +134,8 @@ impl AbandonedChildBugReproParent {
                 (),
                 ChildWorkflowOptions {
                     workflow_id: "abandoned-child".to_owned(),
-                    parent_close_policy: ParentClosePolicy::Abandon,
-                    cancel_type: ChildWorkflowCancellationType::Abandon,
+                    parent_close_policy: ParentClosePolicy::Abandon.into(),
+                    cancel_type: ChildWorkflowCancellationType::Abandon.into(),
                     ..Default::default()
                 },
             )
@@ -225,8 +225,8 @@ impl AbandonedChildResolvesPostCancelParent {
                 (),
                 ChildWorkflowOptions {
                     workflow_id: "abandoned-child-resolve-post-cancel".to_owned(),
-                    parent_close_policy: ParentClosePolicy::Abandon,
-                    cancel_type: ChildWorkflowCancellationType::Abandon,
+                    parent_close_policy: ParentClosePolicy::Abandon.into(),
+                    cancel_type: ChildWorkflowCancellationType::Abandon.into(),
                     ..Default::default()
                 },
             )
@@ -331,7 +331,7 @@ impl CancelledChildGetsReasonParent {
                 (),
                 ChildWorkflowOptions {
                     workflow_id: format!("{}-child", ctx.task_queue()),
-                    cancel_type: ChildWorkflowCancellationType::WaitCancellationRequested,
+                    cancel_type: ChildWorkflowCancellationType::WaitCancellationRequested.into(),
                     ..Default::default()
                 },
             )
@@ -483,7 +483,7 @@ impl ParentCancelsChildWf {
                 RawValue::new(vec![]),
                 ChildWorkflowOptions {
                     workflow_id: "child-id-1".to_string(),
-                    cancel_type: ChildWorkflowCancellationType::WaitCancellationCompleted,
+                    cancel_type: ChildWorkflowCancellationType::WaitCancellationCompleted.into(),
                     ..Default::default()
                 },
             )
@@ -527,7 +527,7 @@ impl RuntimeParentCancelsChildWf {
                 (),
                 ChildWorkflowOptions {
                     workflow_id: format!("{}-runtime-cancelled-child", ctx.task_queue()),
-                    cancel_type: ChildWorkflowCancellationType::WaitCancellationCompleted,
+                    cancel_type: ChildWorkflowCancellationType::WaitCancellationCompleted.into(),
                     ..Default::default()
                 },
             )
@@ -600,7 +600,7 @@ impl PropagatesChildCancellationWf {
                 (),
                 ChildWorkflowOptions {
                     workflow_id: format!("{}-grandchild", ctx.task_queue()),
-                    cancel_type: ChildWorkflowCancellationType::WaitCancellationCompleted,
+                    cancel_type: ChildWorkflowCancellationType::WaitCancellationCompleted.into(),
                     ..Default::default()
                 },
             )
@@ -1146,7 +1146,7 @@ impl CancelChildBeforeStartedCannedWf {
             RawValue::new(vec![]),
             ChildWorkflowOptions {
                 workflow_id: "child-id-1".to_string(),
-                cancel_type: ChildWorkflowCancellationType::WaitCancellationCompleted,
+                cancel_type: ChildWorkflowCancellationType::WaitCancellationCompleted.into(),
                 ..Default::default()
             },
         );
@@ -1195,7 +1195,7 @@ impl CancelChildBeforeStartedParent {
             (),
             ChildWorkflowOptions {
                 workflow_id: "cancel-before-started-child".to_owned(),
-                cancel_type: ChildWorkflowCancellationType::WaitCancellationCompleted,
+                cancel_type: ChildWorkflowCancellationType::WaitCancellationCompleted.into(),
                 ..Default::default()
             },
         );
@@ -1537,7 +1537,7 @@ impl CancelResultFutureParent {
                 (),
                 ChildWorkflowOptions {
                     workflow_id: format!("{}-child", ctx.task_queue()),
-                    cancel_type: ChildWorkflowCancellationType::WaitCancellationCompleted,
+                    cancel_type: ChildWorkflowCancellationType::WaitCancellationCompleted.into(),
                     ..Default::default()
                 },
             )
@@ -1620,7 +1620,7 @@ impl CancelExternalThenChildParent {
                 (),
                 ChildWorkflowOptions {
                     workflow_id: format!("{}-child", ctx.task_queue()),
-                    cancel_type: ChildWorkflowCancellationType::WaitCancellationRequested,
+                    cancel_type: ChildWorkflowCancellationType::WaitCancellationRequested.into(),
                     ..Default::default()
                 },
             )

@@ -394,7 +394,7 @@ async fn cancel_immediate(#[case] cancel_type: ActivityCancellationType) {
                 EchoWithManualCancel::echo,
                 "hi".to_string(),
                 LocalActivityOptions {
-                    cancel_type,
+                    cancel_type: cancel_type.into(),
                     ..Default::default()
                 },
             );
@@ -543,7 +543,7 @@ async fn cancel_after_act_starts(
                         ..Default::default()
                     },
                     timer_backoff_threshold: Some(Duration::from_secs(1)),
-                    cancel_type,
+                    cancel_type: cancel_type.into(),
                     ..Default::default()
                 },
             );
@@ -3173,7 +3173,7 @@ async fn immediate_cancel(
                 StdActivities::default,
                 (),
                 LocalActivityOptions {
-                    cancel_type,
+                    cancel_type: cancel_type.into(),
                     ..Default::default()
                 },
             );
@@ -3290,7 +3290,7 @@ async fn cancel_after_act_starts_canned(
                 ActivityWithConditionalCancelWait::echo,
                 (),
                 LocalActivityOptions {
-                    cancel_type,
+                    cancel_type: cancel_type.into(),
                     ..Default::default()
                 },
             );

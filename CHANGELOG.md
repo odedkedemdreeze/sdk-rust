@@ -90,6 +90,10 @@ to docs, or any other relevant information.
 * `NexusOperationOptions::input` now accepts a typed `NexusOperationInput` that is converted when
   the operation is scheduled. `start_nexus_operation` reports conversion failures before emitting
   a command. The raw internal `Signal` and `SignalData` command types are no longer public.
+* `WorkflowContext::workflow_initial_info` and its synchronous counterpart are replaced by
+  `info()`, which returns the Rust-native `WorkflowContextView` and includes typed workflow
+  priority. The internal `BaseWorkflowContext::new` raw-protobuf boundary is now explicitly named
+  `from_raw`.
 
 ### Fixed
 * OTLP metric export failures are now logged through Core telemetry when OpenTelemetry's periodic

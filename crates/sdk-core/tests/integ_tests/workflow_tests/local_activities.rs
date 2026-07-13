@@ -47,7 +47,8 @@ use temporalio_common::{
 use temporalio_macros::{activities, workflow, workflow_methods};
 use temporalio_sdk::{
     ActivityExecutionError, ActivityOptions, ApplicationFailure, CancellableFuture,
-    LocalActivityOptions, WorkflowContext, WorkflowContextView, WorkflowResult,
+    LocalActivityOptions, TimeoutType as SdkTimeoutType, WorkflowContext, WorkflowContextView,
+    WorkflowResult,
     activities::{ActivityContext, ActivityError},
     interceptors::{FailOnNondeterminismInterceptor, WorkerInterceptor},
 };
@@ -659,10 +660,7 @@ async fn x_to_close_timeout(#[case] is_schedule: bool) {
                 .await;
             let err = res.unwrap_err();
             let timeout = err.as_timeout().unwrap();
-            assert_eq!(
-                timeout.timeout_type(),
-                TimeoutType::try_from(timeout_type).unwrap()
-            );
+            assert_eq!(timeout.timeout_type(), SdkTimeoutType::from(timeout_type));
             Ok(())
         }
     }
@@ -739,7 +737,7 @@ async fn schedule_to_close_timeout_across_timer_backoff(#[case] cached: bool) {
             let Some(timeout) = failure.as_timeout() else {
                 panic!("expected timeout cause, got {failure:?}");
             };
-            assert_eq!(timeout.timeout_type(), TimeoutType::ScheduleToClose);
+            assert_eq!(timeout.timeout_type(), SdkTimeoutType::ScheduleToClose);
             Ok(())
         }
     }
@@ -2001,7 +1999,7 @@ async fn test_schedule_to_start_timeout() {
                 let Some(timeout) = fail.as_timeout() else {
                     panic!("expected timeout cause, got {fail:?}");
                 };
-                assert_eq!(timeout.timeout_type(), TimeoutType::ScheduleToStart);
+                assert_eq!(timeout.timeout_type(), SdkTimeoutType::ScheduleToStart);
                 assert_eq!(fail.activity_type(), Some(StdActivities::echo.name()));
             }
             Ok(())
@@ -2100,7 +2098,7 @@ async fn test_schedule_to_start_timeout_not_based_on_original_time(
                 let Some(timeout) = fail.as_timeout() else {
                     panic!("expected timeout cause, got {fail:?}");
                 };
-                assert_eq!(timeout.timeout_type(), TimeoutType::ScheduleToClose);
+                assert_eq!(timeout.timeout_type(), SdkTimeoutType::ScheduleToClose);
             }
             Ok(())
         }
@@ -2175,7 +2173,7 @@ async fn start_to_close_timeout_allows_retries(#[values(true, false)] la_complet
                 let Some(timeout) = fail.as_timeout() else {
                     panic!("expected timeout cause, got {fail:?}");
                 };
-                assert_eq!(timeout.timeout_type(), TimeoutType::StartToClose);
+                assert_eq!(timeout.timeout_type(), SdkTimeoutType::StartToClose);
             }
             Ok(())
         }

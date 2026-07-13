@@ -43,7 +43,7 @@ use temporalio_common::{
         },
         temporal::api::{
             common::v1::{ActivityType, Payload, Payloads, RetryPolicy},
-            enums::v1::{CommandType, EventType, RetryState, TimeoutType},
+            enums::v1::{CommandType, EventType, RetryState},
             failure::v1::{ActivityFailureInfo, Failure, failure::FailureInfo},
             sdk::v1::UserMetadata,
         },
@@ -52,7 +52,7 @@ use temporalio_common::{
 use temporalio_macros::{activities, workflow, workflow_methods};
 use temporalio_sdk::{
     ActivityExecutionError, ActivityOptions, CancellableFuture, LocalActivityOptions,
-    WorkflowContext, WorkflowResult,
+    RetryState as SdkRetryState, TimeoutType as SdkTimeoutType, WorkflowContext, WorkflowResult,
     activities::{ActivityContext, ActivityError},
     interceptors::{
         ActivityInboundInterceptor, ExecuteActivityInput, ExecuteActivityOutput,
@@ -1070,7 +1070,7 @@ async fn workflow_observes_non_retryable_activity() {
                 fail_err.activity_type(),
                 Some(NonRetryableActivityErrorActivities::fail_non_retryable.name())
             );
-            assert_eq!(fail_err.retry_state(), RetryState::NonRetryableFailure);
+            assert_eq!(fail_err.retry_state(), SdkRetryState::NonRetryableFailure);
 
             let Some(IncomingError::Application(app_err)) = fail_err.cause() else {
                 panic!("expected application failure cause, got {fail_err:?}");
@@ -1955,11 +1955,14 @@ async fn activity_can_be_cancelled_by_local_timeout() {
             let ActivityExecutionError::Failed(fail_err) = err else {
                 panic!("expected activity failure, got {err:?}");
             };
-            assert_eq!(fail_err.retry_state(), RetryState::MaximumAttemptsReached);
+            assert_eq!(
+                fail_err.retry_state(),
+                SdkRetryState::MaximumAttemptsReached
+            );
             let Some(timeout) = fail_err.as_timeout() else {
                 panic!("expected timeout cause, got {fail_err:?}");
             };
-            assert_eq!(timeout.timeout_type(), TimeoutType::StartToClose);
+            assert_eq!(timeout.timeout_type(), SdkTimeoutType::StartToClose);
             assert_eq!(
                 fail_err.activity_type(),
                 Some(CancellableEchoActivities::cancellable_echo.name())

@@ -11,12 +11,98 @@ use crate::{
         coresdk::child_workflow::StartChildWorkflowExecutionFailedCause,
         temporal::api::{
             common::v1::{Payload, Payloads},
-            enums::v1::{ApplicationErrorCategory as ProtoApplicationErrorCategory, TimeoutType},
+            enums::v1::{
+                ApplicationErrorCategory as ProtoApplicationErrorCategory,
+                RetryState as ProtoRetryState, TimeoutType as ProtoTimeoutType,
+            },
             failure::v1::Failure,
         },
     },
 };
 use std::time::Duration;
+
+/// Describes why a retry did or did not occur.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[non_exhaustive]
+pub enum RetryState {
+    /// No retry state was specified.
+    Unspecified,
+    /// Another retry is in progress.
+    InProgress,
+    /// The failure is not retryable.
+    NonRetryableFailure,
+    /// The retry timed out.
+    Timeout,
+    /// The retry policy's maximum attempts were reached.
+    MaximumAttemptsReached,
+    /// No retry policy was configured.
+    RetryPolicyNotSet,
+    /// An internal server error prevented retrying.
+    InternalServerError,
+    /// Cancellation was requested.
+    CancelRequested,
+    /// A state introduced by a newer server or API version.
+    Unknown(i32),
+}
+
+impl From<i32> for RetryState {
+    fn from(value: i32) -> Self {
+        match ProtoRetryState::try_from(value) {
+            Ok(ProtoRetryState::Unspecified) => Self::Unspecified,
+            Ok(ProtoRetryState::InProgress) => Self::InProgress,
+            Ok(ProtoRetryState::NonRetryableFailure) => Self::NonRetryableFailure,
+            Ok(ProtoRetryState::Timeout) => Self::Timeout,
+            Ok(ProtoRetryState::MaximumAttemptsReached) => Self::MaximumAttemptsReached,
+            Ok(ProtoRetryState::RetryPolicyNotSet) => Self::RetryPolicyNotSet,
+            Ok(ProtoRetryState::InternalServerError) => Self::InternalServerError,
+            Ok(ProtoRetryState::CancelRequested) => Self::CancelRequested,
+            Err(_) => Self::Unknown(value),
+        }
+    }
+}
+
+impl From<ProtoRetryState> for RetryState {
+    fn from(value: ProtoRetryState) -> Self {
+        (value as i32).into()
+    }
+}
+
+/// Identifies which timeout expired.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+#[non_exhaustive]
+pub enum TimeoutType {
+    /// No timeout type was specified.
+    Unspecified,
+    /// The execution exceeded its start-to-close timeout.
+    StartToClose,
+    /// The task exceeded its schedule-to-start timeout.
+    ScheduleToStart,
+    /// The execution exceeded its schedule-to-close timeout.
+    ScheduleToClose,
+    /// An activity heartbeat was not received in time.
+    Heartbeat,
+    /// A timeout introduced by a newer server or API version.
+    Unknown(i32),
+}
+
+impl From<i32> for TimeoutType {
+    fn from(value: i32) -> Self {
+        match ProtoTimeoutType::try_from(value) {
+            Ok(ProtoTimeoutType::Unspecified) => Self::Unspecified,
+            Ok(ProtoTimeoutType::StartToClose) => Self::StartToClose,
+            Ok(ProtoTimeoutType::ScheduleToStart) => Self::ScheduleToStart,
+            Ok(ProtoTimeoutType::ScheduleToClose) => Self::ScheduleToClose,
+            Ok(ProtoTimeoutType::Heartbeat) => Self::Heartbeat,
+            Err(_) => Self::Unknown(value),
+        }
+    }
+}
+
+impl From<ProtoTimeoutType> for TimeoutType {
+    fn from(value: ProtoTimeoutType) -> Self {
+        (value as i32).into()
+    }
+}
 
 // We cannot store `Box<dyn TemporalSerializable>` directly here because erased values still need
 // to be driven back through the active `PayloadConverter` to reach serde-based implementations.
@@ -620,7 +706,7 @@ impl TimeoutError {
         Self {
             failure,
             cause: cause.map(Box::new),
-            timeout_type: failure_info.timeout_type(),
+            timeout_type: failure_info.timeout_type.into(),
             last_heartbeat_details: failure_info.last_heartbeat_details.map(|details| {
                 DecodablePayloads::new(details.payloads, payload_converter.clone(), *context)
             }),
@@ -710,7 +796,7 @@ pub struct ActivityFailureError {
     scheduled_event_id: i64,
     started_event_id: i64,
     identity: String,
-    retry_state: crate::protos::temporal::api::enums::v1::RetryState,
+    retry_state: RetryState,
 }
 
 impl ActivityFailureError {
@@ -720,7 +806,7 @@ impl ActivityFailureError {
         failure_info: crate::protos::temporal::api::failure::v1::ActivityFailureInfo,
         cause: Option<IncomingError>,
     ) -> Self {
-        let retry_state = failure_info.retry_state();
+        let retry_state = failure_info.retry_state.into();
         Self {
             failure,
             cause: cause.map(Box::new),
@@ -761,7 +847,7 @@ impl ActivityFailureError {
     }
 
     /// Returns the retry state reported by core.
-    pub fn retry_state(&self) -> crate::protos::temporal::api::enums::v1::RetryState {
+    pub fn retry_state(&self) -> RetryState {
         self.retry_state
     }
 
@@ -789,7 +875,7 @@ pub struct ChildWorkflowFailureError {
     workflow_type: Option<String>,
     initiated_event_id: i64,
     started_event_id: i64,
-    retry_state: crate::protos::temporal::api::enums::v1::RetryState,
+    retry_state: RetryState,
 }
 
 impl ChildWorkflowFailureError {
@@ -799,7 +885,7 @@ impl ChildWorkflowFailureError {
         failure_info: crate::protos::temporal::api::failure::v1::ChildWorkflowExecutionFailureInfo,
         cause: Option<IncomingError>,
     ) -> Self {
-        let retry_state = failure_info.retry_state();
+        let retry_state = failure_info.retry_state.into();
         Self {
             failure,
             cause: cause.map(Box::new),
@@ -840,7 +926,7 @@ impl ChildWorkflowFailureError {
     }
 
     /// Returns the retry state reported by core.
-    pub fn retry_state(&self) -> crate::protos::temporal::api::enums::v1::RetryState {
+    pub fn retry_state(&self) -> RetryState {
         self.retry_state
     }
 
@@ -1125,6 +1211,12 @@ mod tests {
         fn serialize<S: serde::Serializer>(&self, _serializer: S) -> Result<S::Ok, S::Error> {
             Err(serde::ser::Error::custom("serialize boom"))
         }
+    }
+
+    #[test]
+    fn failure_state_types_preserve_unknown_values() {
+        assert_eq!(RetryState::from(123_456), RetryState::Unknown(123_456));
+        assert_eq!(TimeoutType::from(654_321), TimeoutType::Unknown(654_321));
     }
 
     #[test]
